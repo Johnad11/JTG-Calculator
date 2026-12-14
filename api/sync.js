@@ -218,11 +218,25 @@ export default async function handler(req, res) {
             if (pnlVal > 0) outcome = 'MANUAL WIN';
             else if (pnlVal < 0) outcome = 'MANUAL LOSS';
 
+            // Resolve true position direction (BUY vs SELL)
+            // EA v1.11+ sends original position direction with metadata.positionTypeResolved = true.
+            // Legacy EA v1.10 sent the closing deal's DEAL_TYPE (which is inverse of the opened position).
+            let resolvedDirection = 'BUY';
+            if (typeof trade.type === 'string' && (trade.type.toUpperCase() === 'BUY' || trade.type.toUpperCase() === 'SELL')) {
+                resolvedDirection = trade.type.toUpperCase();
+            } else {
+                const isResolvedByEa = Boolean(metadata && metadata.positionTypeResolved);
+                const rawType = Number(trade.type);
+                resolvedDirection = isResolvedByEa
+                    ? (rawType === 1 ? 'SELL' : 'BUY')
+                    : (rawType === 1 ? 'BUY' : 'SELL');
+            }
+
             // Map MT5 deal to JTG Trade schema
             const newTrade = {
                 id: trade.ticket,
                 pair: trade.symbol || 'NAS100',
-                type: trade.type === 1 ? 'SELL' : 'BUY', // MT5 deal type: 0 = Buy, 1 = Sell
+                type: resolvedDirection,
                 lot: parseFloat(trade.volume || 0.1),
                 pnl: pnlVal,
                 pnlNative: pnlVal,

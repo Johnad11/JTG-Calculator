@@ -1,0 +1,74 @@
+name: Build Android App (APK)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'android/**'
+      - '.github/workflows/build-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Generate Release Signing Keystore & AssetLinks
+        run: |
+          mkdir -p /tmp/keystore
+          KEY_PASS=$(openssl rand -hex 16)
+          keytool -genkeypair -v \
+            -keystore /tmp/keystore/jtg-release.jks \
+            -alias jtgjournal \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "$KEY_PASS" -keypass "$KEY_PASS" \
+            -dname "CN=JTG Ecosystem, OU=Mobile, O=JTG FX Journal, L=Lagos, C=NG"
+
+          SHA256=$(keytool -list -v -keystore /tmp/keystore/jtg-release.jks -alias jtgjournal -storepass "$KEY_PASS" | grep "SHA256:" | sed 's/.*SHA256: *//' | tr -d '\r')
+          echo "Signing SHA256: $SHA256"
+
+          python3 -c "import json; print(json.dumps([{'relation':['delegate_permission/common.handle_all_urls'],'target':{'namespace':'android_app','package_name':'ng.name.johnadtradersgroup.jtgjournal','sha256_cert_fingerprints':['$SHA256']}}], indent=2))" > /tmp/assetlinks.json
+
+          echo "JTG_KEYSTORE_PATH=/tmp/keystore/jtg-release.jks" >> $GITHUB_ENV
+          echo "JTG_KEYSTORE_PASSWORD=$KEY_PASS" >> $GITHUB_ENV
+          echo "JTG_KEY_ALIAS=jtgjournal" >> $GITHUB_ENV
+          echo "JTG_KEY_PASSWORD=$KEY_PASS" >> $GITHUB_ENV
+
+      - name: Build Signed Release APK
+        working-directory: android
+        run: gradle assembleRelease --no-daemon
+
+      - name: Prepare Release Artifacts
+        run: |
+          mkdir -p release-artifacts
+          cp android/app/build/outputs/apk/release/app-release.apk release-artifacts/JTG-Journal.apk
+          cp /tmp/assetlinks.json release-artifacts/assetlinks.json
+
+      - name: Publish Android APK Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-latest
+          name: JTG Journal Android App
+          body: "Official JTG FX Journal Android Mobile App (APK). Real-time synced with https://jtgjournal.johnadtradersgroup.name.ng"
+          files: |
+            release-artifacts/JTG-Journal.apk
+            release-artifacts/assetlinks.json
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

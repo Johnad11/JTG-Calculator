@@ -182,18 +182,15 @@ const TradeList = ({ trades, deleteTrade, isPremium = false, exportCount = 0, in
 
         const isWin = parseFloat(trade.pnl) >= 0;
         const pnlColor = isWin ? '#1BA657' : '#EF4444';
+        const tradeType = (trade.type || 'BUY').toUpperCase();
+        const tradeTypeColor = tradeType === 'BUY' ? '#1BA657' : '#EF4444';
+        const closingDateText = trade.closeDate
+            ? trade.closeDate.split('T')[0]
+            : (trade.openDate ? trade.openDate.split('T')[0] : '-');
 
         const logoHtml = logoBase64
             ? `<img src="${logoBase64}" style="width: 48px; height: 48px; object-fit: contain;" />`
             : logoSvg;
-
-        // Calculate approximate R:R if SL and TP available
-        let rrText = '1 : 2.0';
-        if (trade.entry && trade.sl && trade.tp) {
-            const risk = Math.abs(parseFloat(trade.entry) - parseFloat(trade.sl));
-            const reward = Math.abs(parseFloat(trade.tp) - parseFloat(trade.entry));
-            if (risk > 0) rrText = `1 : ${(reward / risk).toFixed(1)}`;
-        }
 
         const rawPnl = trade.pnlNative ? parseFloat(trade.pnlNative) : parseFloat(trade.pnl);
         const formattedPnlVal = Math.abs(rawPnl).toLocaleString(undefined, { minimumFractionDigits: currency === 'NGN' ? 0 : 2, maximumFractionDigits: currency === 'NGN' ? 0 : 2 });
@@ -208,7 +205,7 @@ const TradeList = ({ trades, deleteTrade, isPremium = false, exportCount = 0, in
                 <path d="M 435 0 C 525 90 600 300 515 420 L 720 420 L 720 0 Z" fill="#162C99" />
             </svg>
 
-            <!-- INNOVATIVE GRAPHICS & METRICS ON BLUE RIGHT SWOOP -->
+            <!-- INNOVATIVE GRAPHICS ON BLUE RIGHT SWOOP -->
             <div style="position: absolute; top: 32px; right: 30px; width: 210px; height: 356px; z-index: 10; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; box-sizing: border-box; pointer-events: none;">
                 <!-- Top Right Watermark Badge (Solid Minimalist) -->
                 <div style="display: flex; align-items: center; gap: 7px; background: #0B194D; border: 1.5px solid #1BA657; padding: 6px 14px; border-radius: 20px; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);">
@@ -240,13 +237,9 @@ const TradeList = ({ trades, deleteTrade, isPremium = false, exportCount = 0, in
                     </svg>
                 </div>
 
-                <!-- Bottom Analytics Badges (Solid Minimalist) -->
+                <!-- Bottom Subtle Brand Tag -->
                 <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px;">
-                    <div style="background: #0B194D; border: 1.5px solid #1BA657; padding: 8px 18px; border-radius: 16px; text-align: center; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3); min-width: 140px;">
-                        <p style="margin: 0; font-size: 9px; color: rgba(255, 255, 255, 0.85); text-transform: uppercase; font-weight: 800; letter-spacing: 1px;">R:R TARGET RATIO</p>
-                        <p style="margin: 2px 0 0; font-size: 18px; font-weight: 900; color: #FFFFFF; font-family: monospace; letter-spacing: 1px;">${rrText}</p>
-                    </div>
-                    <span style="font-size: 9px; color: rgba(255, 255, 255, 0.8); font-weight: 800; letter-spacing: 1px; text-transform: uppercase; margin-top: 4px;">INSTITUTIONAL ENTRY</span>
+                    <span style="font-size: 9px; color: rgba(255, 255, 255, 0.85); font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase;">JTG ECOSYSTEM</span>
                 </div>
             </div>
 
@@ -266,29 +259,29 @@ const TradeList = ({ trades, deleteTrade, isPremium = false, exportCount = 0, in
             <div style="position: relative; z-index: 10; width: 390px; margin-top: 6px;">
                 <!-- PnL Headline -->
                 <div style="margin-bottom: 16px;">
-                    <p style="margin: 0; font-size: 11px; color: #64748B; text-transform: uppercase; letter-spacing: 1.5px; font-weight: 700;">Trade Net Profit / Loss</p>
+                    <p style="margin: 0; font-size: 11px; color: #64748B; text-transform: uppercase; letter-spacing: 1.5px; font-weight: 700;">Profit / Loss</p>
                     <h1 style="margin: 2px 0 0; font-size: 46px; font-weight: 900; color: ${pnlColor}; line-height: 1.1;">
                         ${displayPnlText}
                     </h1>
                 </div>
 
-                <!-- Stats Grid - NO TEXT CLIPPING GUARANTEED -->
+                <!-- Stats Grid: Instrument, Trade Type, Lot, Closing Date -->
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; background: #F8FAFC; padding: 16px; border-radius: 16px; border: 1.5px solid #E2E8F0; box-sizing: border-box;">
                     <div style="display: flex; flex-direction: column;">
                         <p style="margin: 0; font-size: 10px; color: #64748B; text-transform: uppercase; font-weight: 700;">Instrument</p>
                         <p style="margin: 3px 0 0; font-size: 18px; font-weight: 900; color: #0F172A; line-height: 1.3;">${trade.pair}</p>
                     </div>
                     <div style="display: flex; flex-direction: column;">
-                        <p style="margin: 0; font-size: 10px; color: #64748B; text-transform: uppercase; font-weight: 700;">Type / Lot</p>
-                        <p style="margin: 3px 0 0; font-size: 16px; font-weight: 800; color: ${trade.type === 'BUY' ? '#1BA657' : '#EF4444'}; line-height: 1.3;">${trade.type} (${trade.lot})</p>
+                        <p style="margin: 0; font-size: 10px; color: #64748B; text-transform: uppercase; font-weight: 700;">Trade Type</p>
+                        <p style="margin: 3px 0 0; font-size: 18px; font-weight: 900; color: ${tradeTypeColor}; line-height: 1.3;">${tradeType}</p>
                     </div>
                     <div style="display: flex; flex-direction: column;">
-                        <p style="margin: 0; font-size: 10px; color: #64748B; text-transform: uppercase; font-weight: 700;">Strategy</p>
-                        <p style="margin: 3px 0 0; font-size: 14px; font-weight: 800; color: #334155; line-height: 1.35; padding-bottom: 2px;">${trade.strategy || 'Standard'}</p>
+                        <p style="margin: 0; font-size: 10px; color: #64748B; text-transform: uppercase; font-weight: 700;">Lot Size</p>
+                        <p style="margin: 3px 0 0; font-size: 16px; font-weight: 800; color: #0F172A; line-height: 1.35; padding-bottom: 2px;">${trade.lot}</p>
                     </div>
                     <div style="display: flex; flex-direction: column;">
-                        <p style="margin: 0; font-size: 10px; color: #64748B; text-transform: uppercase; font-weight: 700;">Execution Date</p>
-                        <p style="margin: 3px 0 0; font-size: 14px; font-weight: 800; color: #334155; line-height: 1.35; padding-bottom: 2px;">${trade.openDate ? trade.openDate.split('T')[0] : ''}</p>
+                        <p style="margin: 0; font-size: 10px; color: #64748B; text-transform: uppercase; font-weight: 700;">Closing Date</p>
+                        <p style="margin: 3px 0 0; font-size: 14px; font-weight: 800; color: #334155; line-height: 1.35; padding-bottom: 2px;">${closingDateText}</p>
                     </div>
                 </div>
             </div>

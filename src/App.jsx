@@ -12,11 +12,13 @@ import Mt5IntegrationModal from './components/Mt5IntegrationModal';
 import PremiumUpgradeModal from './components/PremiumUpgradeModal';
 import SettingsModal from './components/SettingsModal';
 import OnboardingTourPopup from './components/OnboardingTourPopup';
+import MobileAppModal from './components/MobileAppModal';
 import { LOGO_URL, CURRENCIES, ASSETS, PREMIUM_EMAILS } from './constants';
 
 import { fetchExchangeRates } from './utils/exchangeRate';
 import { convertForDisplay, convertForStorage } from './utils/currencyConverter';
 import { startAppTour } from './utils/AppTour';
+import { getDevicePlatform } from './utils/devicePlatform';
 
 const PremiumStarIcon = ({ className }) => (
     <svg xmlns="http://www.w3.org/2000/svg" className={className} viewBox="0 0 24 24" fill="currentColor" stroke="none">
@@ -48,7 +50,10 @@ const App = () => {
     const [showPremiumUpgradeModal, setShowPremiumUpgradeModal] = useState(false);
     const [isAuthLoading, setIsAuthLoading] = useState(true);
     const [showSettingsModal, setShowSettingsModal] = useState(false);
+    const [showMobileAppModal, setShowMobileAppModal] = useState(false);
+    const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
     const [showTourPrompt, setShowTourPrompt] = useState(false);
+    const { isAndroid, isIOS, isStandalone } = getDevicePlatform();
     const [remindersEnabled, setRemindersEnabled] = useState(() => {
         try {
             return localStorage.getItem('jtg_reminders_enabled') === 'true';
@@ -175,19 +180,40 @@ const App = () => {
         }
     };
 
-    // LOAD EXCHANGE RATES ON MOUNT
+    // LOAD EXCHANGE RATES, PWA INSTALL PROMPT & REDIRECT AUTH ON MOUNT
     useEffect(() => {
         loadExchangeRates();
+
+        const handleBeforeInstallPrompt = (e) => {
+            e.preventDefault();
+            setDeferredInstallPrompt(e);
+        };
+        window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+
+        if (auth && auth.getRedirectResult) {
+            auth.getRedirectResult().catch((err) => {
+                console.warn('Redirect login check:', err);
+            });
+        }
+
+        return () => {
+            window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+        };
     }, []);
 
     // AUTH & DATA LOADING
     useEffect(() => {
         let unsubscribeSettings = null;
+        let unsubscribeAccounts = null;
         if (auth) {
             const unsubscribe = auth.onAuthStateChanged(async (currentUser) => {
                 if (unsubscribeSettings) {
                     unsubscribeSettings();
                     unsubscribeSettings = null;
+                }
+                if (unsubscribeAccounts) {
+                    unsubscribeAccounts();
+                    unsubscribeAccounts = null;
                 }
 
                 setUser(currentUser);
@@ -195,7 +221,7 @@ const App = () => {
 
                 if (currentUser) {
                     try {
-                        // 1. Load Accounts
+                        // 1. Load & Subscribe to Accounts in Real Time (cross-device sync)
                         const accountsRef = db.collection('accounts').where('userId', '==', currentUser.uid);
                         const accSnap = await accountsRef.get();
                         let userAccounts = accSnap.docs.map(doc => ({ ...doc.data(), id: doc.id }));
@@ -237,6 +263,20 @@ const App = () => {
                         const active = userAccounts.find(a => a.id === savedId) || userAccounts[0];
                         setActiveAccountId(active ? active.id : null);
                         if (active) setGlobalBalance(active.balance);
+
+                        // Real-time accounts listener so website & mobile app stay synced
+                        unsubscribeAccounts = accountsRef.onSnapshot((liveSnap) => {
+                            const liveAccounts = liveSnap.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+                            if (liveAccounts.length > 0) {
+                                setAccounts(liveAccounts);
+                                setActiveAccountId(prevId => {
+                                    if (prevId && liveAccounts.some(a => a.id === prevId)) return prevId;
+                                    const lastId = localStorage.getItem('jtg_last_account');
+                                    const fallback = liveAccounts.find(a => a.id === lastId) || liveAccounts[0];
+                                    return fallback ? fallback.id : null;
+                                });
+                            }
+                        }, (err) => console.error("Error subscribing accounts:", err));
 
                         // 2. Setup Real-time listener for User Settings
                         const settingsRef = db.collection('user_settings').doc(currentUser.uid);
@@ -353,6 +393,9 @@ const App = () => {
                 if (unsubscribeSettings) {
                     unsubscribeSettings();
                 }
+                if (unsubscribeAccounts) {
+                    unsubscribeAccounts();
+                }
             };
         } else {
             setIsAuthLoading(false);
@@ -410,7 +453,15 @@ const App = () => {
             const saved = localStorage.getItem('jtg_journal');
             if (saved) setTrades(JSON.parse(saved));
         }
-    }, [user, activeAccountId, accounts]);
+    }, [user, activeAccountId]);
+
+    // SYNC GLOBAL BALANCE DISPLAY WHEN ACCOUNTS UPDATE
+    useEffect(() => {
+        if (activeAccountId && accounts.length > 0) {
+            const acc = accounts.find(a => a.id === activeAccountId);
+            if (acc) setGlobalBalance(acc.balance);
+        }
+    }, [activeAccountId, accounts]);
 
     // SAVE LOCAL (GUEST)
     useEffect(() => {
@@ -789,7 +840,25 @@ const App = () => {
         if (!auth) return alert("Firebase not configured!");
         setIsLoggingIn(true);
         const provider = new firebase.auth.GoogleAuthProvider();
-        try { await auth.signInWithPopup(provider); } catch (error) { alert("Login Failed: " + error.message); } finally { setIsLoggingIn(false); }
+        try {
+            await auth.signInWithPopup(provider);
+        } catch (error) {
+            if (
+                error?.code === 'auth/popup-blocked' ||
+                error?.code === 'auth/operation-not-supported-in-this-environment'
+            ) {
+                try {
+                    await auth.signInWithRedirect(provider);
+                    return;
+                } catch (redirectError) {
+                    alert("Login Failed: " + redirectError.message);
+                }
+            } else if (error?.code !== 'auth/popup-closed-by-user') {
+                alert("Login Failed: " + error.message);
+            }
+        } finally {
+            setIsLoggingIn(false);
+        }
     };
 
     const logout = async () => {
@@ -986,10 +1055,57 @@ const App = () => {
                         )}
                     </button>
 
-                    <p className="text-[9px] text-muted-theme uppercase font-bold tracking-wider mt-8">
+                    {/* Mobile App Download / iOS Web App Button */}
+                    {!isStandalone && (
+                        <div className="w-full mt-3 space-y-2">
+                            {isAndroid ? (
+                                <a
+                                    href="/api/download-android"
+                                    download="JTG-Journal.apk"
+                                    className="w-full py-3 px-4 bg-[#1BA657]/15 hover:bg-[#1BA657]/25 border border-[#1BA657]/40 text-jtg-green font-extrabold text-xs tracking-wider rounded-full transition-all flex items-center justify-center gap-2 uppercase active:scale-[0.98]"
+                                >
+                                    <Icons.Download />
+                                    <span>Download Android App (.apk)</span>
+                                </a>
+                            ) : isIOS ? (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowMobileAppModal(true)}
+                                    className="w-full py-3 px-4 bg-input-theme hover:bg-jtg-blue/10 border border-theme text-main-theme font-extrabold text-xs tracking-wider rounded-full transition-all flex items-center justify-center gap-2 uppercase active:scale-[0.98]"
+                                >
+                                    <Icons.Smartphone className="w-4 h-4 text-jtg-blue" />
+                                    <span>Add iPhone / iPad Web App</span>
+                                </button>
+                            ) : (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowMobileAppModal(true)}
+                                    className="w-full py-3 px-4 bg-input-theme hover:border-jtg-green/40 border border-theme text-main-theme font-bold text-xs tracking-wider rounded-full transition-all flex items-center justify-center gap-2 uppercase active:scale-[0.98]"
+                                >
+                                    <Icons.Smartphone className="w-4 h-4 text-jtg-green" />
+                                    <span>Download Mobile App (Android / iOS)</span>
+                                </button>
+                            )}
+                            <p className="text-[10px] text-muted-theme font-medium">
+                                {isIOS
+                                    ? 'iPhone & iPad use the synced Web App version via Safari.'
+                                    : 'Accounts sync automatically between website & mobile app.'}
+                            </p>
+                        </div>
+                    )}
+
+                    <p className="text-[9px] text-muted-theme uppercase font-bold tracking-wider mt-6">
                         Authorized Access Only &bull; Secured by Firebase
                     </p>
                 </div>
+
+                {showMobileAppModal && (
+                    <MobileAppModal
+                        close={() => setShowMobileAppModal(false)}
+                        deferredPrompt={deferredInstallPrompt}
+                        onInstallPromptUsed={() => setDeferredInstallPrompt(null)}
+                    />
+                )}
             </div>
         );
     }
@@ -1096,6 +1212,22 @@ const App = () => {
                                 </div>
                                 <span className="text-[10px] font-extrabold text-jtg-blue bg-jtg-blue/15 px-2 py-0.5 rounded-full shrink-0">LIVE</span>
                             </button>
+
+                            {!isStandalone && (
+                                <button
+                                    id="mobile-app-download-button"
+                                    onClick={() => setShowMobileAppModal(true)}
+                                    className="w-full bg-jtg-green/10 border border-jtg-green/25 hover:bg-jtg-green/20 rounded-2xl p-2.5 flex items-center justify-between transition group active:scale-[0.98]"
+                                >
+                                    <div className="flex items-center gap-2">
+                                        <div className="w-6 h-6 rounded-full bg-jtg-green text-black flex items-center justify-center text-xs shrink-0">
+                                            <Icons.Smartphone className="w-3.5 h-3.5" />
+                                        </div>
+                                        <span className="text-xs font-bold text-jtg-green truncate">Mobile App</span>
+                                    </div>
+                                    <span className="text-[10px] font-extrabold text-jtg-green bg-jtg-green/15 px-2 py-0.5 rounded-full shrink-0">SYNC</span>
+                                </button>
+                            )}
                         </div>
                     )}
                 </div>
@@ -1452,6 +1584,16 @@ const App = () => {
                     reminderTime={reminderTime}
                     setReminderTime={setReminderTime}
                     startTour={() => startAppTour()}
+                    openMobileApp={() => setShowMobileAppModal(true)}
+                />
+            )}
+
+            {/* Mobile App Download & Sync Modal */}
+            {showMobileAppModal && (
+                <MobileAppModal
+                    close={() => setShowMobileAppModal(false)}
+                    deferredPrompt={deferredInstallPrompt}
+                    onInstallPromptUsed={() => setDeferredInstallPrompt(null)}
                 />
             )}
 
@@ -1566,6 +1708,48 @@ const App = () => {
                                     <Icons.ChevronRight />
                                 </button>
 
+                                {/* Mobile App Download / iOS Web App Button */}
+                                {!isStandalone && (
+                                    isAndroid ? (
+                                        <a
+                                            href="/api/download-android"
+                                            download="JTG-Journal.apk"
+                                            onClick={() => setShowMobileDrawer(false)}
+                                            className="w-full bg-jtg-green/15 border border-jtg-green/40 hover:bg-jtg-green/25 rounded-xl p-3.5 flex items-center justify-between transition group active:scale-[0.98]"
+                                        >
+                                            <div className="flex items-center gap-3">
+                                                <span className="text-jtg-green"><Icons.Download /></span>
+                                                <div className="text-left">
+                                                    <span className="text-xs font-bold text-main-theme block">Download Android App</span>
+                                                    <span className="text-[10px] text-jtg-green font-semibold">Syncs live with website</span>
+                                                </div>
+                                            </div>
+                                            <Icons.ChevronRight />
+                                        </a>
+                                    ) : (
+                                        <button
+                                            onClick={() => {
+                                                setShowMobileDrawer(false);
+                                                setShowMobileAppModal(true);
+                                            }}
+                                            className="w-full bg-input-theme border border-theme hover:bg-card-theme rounded-xl p-3.5 flex items-center justify-between transition group active:scale-[0.98]"
+                                        >
+                                            <div className="flex items-center gap-3">
+                                                <span className="text-jtg-blue"><Icons.Smartphone className="w-4 h-4" /></span>
+                                                <div className="text-left">
+                                                    <span className="text-xs font-bold text-main-theme block">
+                                                        {isIOS ? 'iPhone / iPad Web App' : 'Download Mobile App'}
+                                                    </span>
+                                                    <span className="text-[10px] text-muted-theme font-semibold">
+                                                        {isIOS ? 'Add to Home Screen' : 'Android APK & iOS Sync'}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                            <Icons.ChevronRight />
+                                        </button>
+                                    )
+                                )}
+
                                 {/* Go Premium Upgrade Button */}
                                 {!isPremium && (
                                     <button 
@@ -1576,7 +1760,7 @@ const App = () => {
                                         className="w-full bg-gradient-to-r from-amber-500 to-yellow-500 text-black font-extrabold text-xs uppercase tracking-wider p-3 rounded-xl shadow-lg transition hover:brightness-110 active:scale-95 mt-4 flex items-center justify-center gap-1.5"
                                     >
                                         <Icons.Star className="w-3.5 h-3.5" />
-                                        <span>Upgrade: Gold & Diamond Tiers</span>
+                                        <span>Upgrade to Gold Tier</span>
                                     </button>
                                 )}
                             </div>

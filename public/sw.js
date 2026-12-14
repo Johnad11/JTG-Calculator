@@ -9,6 +9,19 @@ self.addEventListener('activate', (event) => {
     event.waitUntil(self.clients.claim());
 });
 
+// Lightweight network-first navigation handler for Android/iOS PWA support
+self.addEventListener('fetch', (event) => {
+    if (event.request.method !== 'GET') return;
+    const url = new URL(event.request.url);
+    if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+
+    if (event.request.mode === 'navigate') {
+        event.respondWith(
+            fetch(event.request).catch(() => caches.match('/'))
+        );
+    }
+});
+
 // Handle Notification Clicks
 self.addEventListener('notificationclick', (event) => {
     event.notification.close();

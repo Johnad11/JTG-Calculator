@@ -3,11 +3,16 @@ import {
     getAuth, 
     onAuthStateChanged, 
     signInWithPopup, 
+    signInWithRedirect,
+    getRedirectResult,
     signOut, 
     GoogleAuthProvider 
 } from 'firebase/auth';
 import { 
-    getFirestore, 
+    getFirestore,
+    initializeFirestore,
+    persistentLocalCache,
+    persistentMultipleTabManager,
     collection, 
     doc, 
     getDoc, 
@@ -34,7 +39,14 @@ const firebaseConfig = {
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
 
 const rawAuth = getAuth(app);
-const rawDb = getFirestore(app);
+let rawDb;
+try {
+    rawDb = initializeFirestore(app, {
+        localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+    });
+} catch (e) {
+    rawDb = getFirestore(app);
+}
 
 // Simple document snapshot mapper
 class DocSnapshotCompat {
@@ -110,10 +122,10 @@ class CollectionCompat {
         const snap = await getDocs(this._refOrQuery);
         return new QuerySnapshotCompat(snap);
     }
-    onSnapshot(callback) {
+    onSnapshot(callback, errorCallback) {
         return onSnapshot(this._refOrQuery, (snap) => {
             callback(new QuerySnapshotCompat(snap));
-        });
+        }, errorCallback);
     }
 }
 
@@ -152,6 +164,12 @@ class AuthCompat {
     }
     async signInWithPopup(provider) {
         return await signInWithPopup(this._auth, provider._provider);
+    }
+    async signInWithRedirect(provider) {
+        return await signInWithRedirect(this._auth, provider._provider);
+    }
+    async getRedirectResult() {
+        return await getRedirectResult(this._auth);
     }
     async signOut() {
         return await signOut(this._auth);

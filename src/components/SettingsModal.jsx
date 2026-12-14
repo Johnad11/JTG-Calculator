@@ -27,7 +27,8 @@ const SettingsModal = ({
     setRemindersEnabled,
     reminderTime,
     setReminderTime,
-    startTour
+    startTour,
+    openMobileApp
 }) => {
     const [activeTab, setActiveTab] = useState('profile');
     const [newUsername, setNewUsername] = useState(username || '');
@@ -765,6 +766,23 @@ const SettingsModal = ({
                                 </div>
 
                                 <div className="space-y-4">
+                                    {/* Mobile App & Cross-Device Sync */}
+                                    {openMobileApp && (
+                                        <button
+                                            onClick={() => {
+                                                close();
+                                                openMobileApp();
+                                            }}
+                                            className="w-full bg-[#1BA657]/10 border border-[#1BA657]/30 hover:border-[#1BA657]/60 rounded-xl p-4 flex justify-between items-center transition group text-left"
+                                        >
+                                            <div>
+                                                <span className="text-sm font-bold text-white block mb-0.5">Download Mobile App (Android / iOS)</span>
+                                                <span className="text-xs text-slate-400">Get the Android APK or iPhone/iPad Web App synced to your account.</span>
+                                            </div>
+                                            <div className="text-[#1BA657] group-hover:translate-x-0.5 transition"><Icons.Smartphone /></div>
+                                        </button>
+                                    )}
+
                                     {/* Tour Button */}
                                     <button
                                         onClick={() => {

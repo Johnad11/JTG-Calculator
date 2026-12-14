@@ -1,0 +1,57 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'ng.name.johnadtradersgroup.jtgjournal'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "ng.name.johnadtradersgroup.jtgjournal"
+        minSdk 23
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+
+        manifestPlaceholders = [
+            hostName: "jtgjournal.johnadtradersgroup.name.ng",
+            defaultUrl: "https://jtgjournal.johnadtradersgroup.name.ng",
+            launcherName: "JTG Journal"
+        ]
+    }
+
+    signingConfigs {
+        release {
+            def keystorePath = System.getenv("JTG_KEYSTORE_PATH")
+            if (keystorePath != null && !keystorePath.isEmpty()) {
+                storeFile file(keystorePath)
+                storePassword System.getenv("JTG_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("JTG_KEY_ALIAS")
+                keyPassword System.getenv("JTG_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (System.getenv("JTG_KEYSTORE_PATH")) {
+                signingConfig signingConfigs.release
+            }
+        }
+        debug {
+            applicationIdSuffix ".debug"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+}

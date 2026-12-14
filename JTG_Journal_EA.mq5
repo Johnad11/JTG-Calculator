@@ -5,7 +5,7 @@
 //+------------------------------------------------------------------+
 #property copyright "Copyright 2026, JTG Ecosystem"
 #property link      "https://www.johnadtradersgroup.name.ng/"
-#property version   "1.10"
+#property version   "1.11"
 #property strict
 #property description "Advanced Standalone JTG Journal for MT5"
 
@@ -339,7 +339,7 @@ void FullHistoryScan()
          BalanceData[balanceIdx].time = bTime;
          balanceIdx++;
       }
-      else if(HistoryDealGetInteger(ticket, DEAL_ENTRY) == DEAL_ENTRY_OUT)
+      else if(HistoryDealGetInteger(ticket, DEAL_ENTRY) == DEAL_ENTRY_OUT || HistoryDealGetInteger(ticket, DEAL_ENTRY) == DEAL_ENTRY_OUT_BY)
       {
          double pnl = HistoryDealGetDouble(ticket, DEAL_PROFIT);
          double comm = HistoryDealGetDouble(ticket, DEAL_COMMISSION);
@@ -377,14 +377,36 @@ void FullHistoryScan()
              if(day >= 1 && day <= 31) DailyPnL[day] += net;
           }
          
-         // 3. Store History Record
+         // 3. Store History Record (resolve original position direction, not closing deal direction)
+         string dealSymbol = HistoryDealGetString(ticket, DEAL_SYMBOL);
+         double dealVolume = HistoryDealGetDouble(ticket, DEAL_VOLUME);
+         ulong posId = (ulong)HistoryDealGetInteger(ticket, DEAL_POSITION_ID);
+         
+         // A closing deal (DEAL_ENTRY_OUT / OUT_BY) executes in the opposite direction of the position.
+         uchar originalType = (dealType == DEAL_TYPE_BUY) ? (uchar)DEAL_TYPE_SELL : (uchar)DEAL_TYPE_BUY;
+         if(posId > 0)
+         {
+            for(int p = i - 1; p >= 0; p--)
+            {
+               ulong pTicket = HistoryDealGetTicket(p);
+               if((ulong)HistoryDealGetInteger(pTicket, DEAL_POSITION_ID) == posId &&
+                  HistoryDealGetInteger(pTicket, DEAL_ENTRY) == DEAL_ENTRY_IN)
+               {
+                  long openType = HistoryDealGetInteger(pTicket, DEAL_TYPE);
+                  if(openType == DEAL_TYPE_BUY || openType == DEAL_TYPE_SELL)
+                     originalType = (uchar)openType;
+                  break;
+               }
+            }
+         }
+         
          ArrayResize(HistoryData, recordIdx + 1);
          HistoryData[recordIdx].ticket = ticket;
-         HistoryData[recordIdx].symbol = HistoryDealGetString(ticket, DEAL_SYMBOL);
-         HistoryData[recordIdx].volume = HistoryDealGetDouble(ticket, DEAL_VOLUME);
+         HistoryData[recordIdx].symbol = dealSymbol;
+         HistoryData[recordIdx].volume = dealVolume;
          HistoryData[recordIdx].pnl = net;
          HistoryData[recordIdx].closeTime = cTime;
-         HistoryData[recordIdx].type = (uchar)dealType;
+         HistoryData[recordIdx].type = originalType;
          recordIdx++;
       }
    }
@@ -771,7 +793,7 @@ void DrawTabEcosystem()
    Canvas.TextOut(40, y+52, "SYSTEM CONNECTED", ARGB_Helper(InpMainColor));
    
    Canvas.FontSet("Outfit", 10, FW_NORMAL);
-   Canvas.TextOut(40, y+80, "Evolution Build: v1.10", ARGB_Helper(clrWhite, 150));
+   Canvas.TextOut(40, y+80, "Evolution Build: v1.11", ARGB_Helper(clrWhite, 150));
    Canvas.TextOut(40, y+102, "Sync Status: " + SyncStatus, ARGB_Helper(clrSlateGray));
    Canvas.TextOut(40, y+124, "Last Sync: " + LastSyncTime, ARGB_Helper(clrSlateGray));
    
@@ -857,7 +879,9 @@ void PushTradesToCloud()
    json += "\"login\":" + IntegerToString(accountLogin) + ",";
    json += "\"broker\":\"" + brokerEscaped + "\",";
    json += "\"balance\":" + DoubleToString(accountBalance, 2) + ",";
-   json += "\"currency\":\"" + AccountCurrency + "\"";
+   json += "\"currency\":\"" + AccountCurrency + "\",";
+   json += "\"eaVersion\":\"1.11\",";
+   json += "\"positionTypeResolved\":true";
    json += "},";
    
    // Trades

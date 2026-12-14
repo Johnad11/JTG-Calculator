@@ -1,7 +1,7 @@
 ========================================================================
                       JTG EVOLUTION MT5 AUTO-SYNC EA
 ========================================================================
-Product Version: 1.10
+Product Version: 1.11
 Copyright: 2026, JTG Ecosystem
 Official Website: https://www.johnadtradersgroup.name.ng/
 Web Journal: https://jtgjournal.johnadtradersgroup.name.ng/
